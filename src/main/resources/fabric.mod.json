@@ -2,8 +2,8 @@
 	"schemaVersion": 1,
 	"id": "autoattack",
 	"version": "${version}",
-	"name": "AutoCombat",
-	"description": "Client-side combat controls and configurable player-status utilities for Fabric.",
+	"name": "Bonk Client",
+	"description": "Bonk Client: configurable client-side combat controls and utilities for Fabric.",
 	"authors": [
 		"You"
 	],

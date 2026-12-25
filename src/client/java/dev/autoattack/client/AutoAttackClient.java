@@ -60,6 +60,9 @@ public class AutoAttackClient implements ClientModInitializer {
 	private static boolean autoFight = false;
 	private static boolean cobwebComboRequested = false;
 	private static boolean shieldBreaker = true;
+	private static int shieldSwordHits = 3;
+	private static Player shieldCountTarget = null;
+	private static int swordHitsOnShield = 0;
 	private static int critWaitTicks = 0;
 	private static Player cobwebTarget = null;
 	private static int cobwebStage = 0; // 0 idle, 1 acquire/crit, 2 place after hit
@@ -83,6 +86,7 @@ public class AutoAttackClient implements ClientModInitializer {
 	public static boolean isAutoFight() { return autoFight; }
 	public static boolean isCobwebCombo() { return cobwebComboRequested; }
 	public static boolean isShieldBreaker() { return shieldBreaker; }
+	public static int getShieldSwordHits() { return shieldSwordHits; }
 	public static boolean showCoordinates() { return showCoordinates; }
 	public static boolean showArmorStatus() { return showArmorStatus; }
 	public static boolean showEffectStatus() { return showEffectStatus; }
@@ -102,6 +106,10 @@ public class AutoAttackClient implements ClientModInitializer {
 	public static void toggleArmorStatus() { showArmorStatus = !showArmorStatus; saveConfig(); }
 	public static void toggleEffectStatus() { showEffectStatus = !showEffectStatus; saveConfig(); }
 	public static void toggleTargetStatus() { showTargetStatus = !showTargetStatus; saveConfig(); }
+	public static void cycleShieldSwordHits() {
+		shieldSwordHits = shieldSwordHits >= 5 ? 1 : shieldSwordHits + 1;
+		saveConfig();
+	}
 
 	private static void loadConfig() {
 		Minecraft mc = Minecraft.getInstance();
@@ -114,6 +122,7 @@ public class AutoAttackClient implements ClientModInitializer {
 			autoAttack = Boolean.parseBoolean(p.getProperty("autoAttack", "false"));
 			autoFight = Boolean.parseBoolean(p.getProperty("autoFight", "false"));
 			shieldBreaker = Boolean.parseBoolean(p.getProperty("shieldBreaker", "true"));
+			shieldSwordHits = Math.max(1, Math.min(5, Integer.parseInt(p.getProperty("shieldSwordHits", "3"))));
 			showCoordinates = Boolean.parseBoolean(p.getProperty("showCoordinates", "true"));
 			showArmorStatus = Boolean.parseBoolean(p.getProperty("showArmorStatus", "true"));
 			showEffectStatus = Boolean.parseBoolean(p.getProperty("showEffectStatus", "true"));
@@ -129,6 +138,7 @@ public class AutoAttackClient implements ClientModInitializer {
 		p.setProperty("autoAttack", Boolean.toString(autoAttack));
 		p.setProperty("autoFight", Boolean.toString(autoFight));
 		p.setProperty("shieldBreaker", Boolean.toString(shieldBreaker));
+		p.setProperty("shieldSwordHits", Integer.toString(shieldSwordHits));
 		p.setProperty("showCoordinates", Boolean.toString(showCoordinates));
 		p.setProperty("showArmorStatus", Boolean.toString(showArmorStatus));
 		p.setProperty("showEffectStatus", Boolean.toString(showEffectStatus));
@@ -490,16 +500,6 @@ public class AutoAttackClient implements ClientModInitializer {
 	}
 
 	private static void performFightAttack(Minecraft mc, LocalPlayer player, Player target) {
-		int swordSlot = findBestSwordSlot(player);
-		if (shieldBreaker && target.isBlocking()) {
-			int axeSlot = findAxeSlot(player);
-			if (axeSlot >= 0) {
-				player.getInventory().setSelectedSlot(axeSlot);
-				attack(mc, player, target);
-				if (swordSlot >= 0) player.getInventory().setSelectedSlot(swordSlot);
-				return;
-			}
-		}
 		attack(mc, player, target);
 	}
 
@@ -551,6 +551,33 @@ public class AutoAttackClient implements ClientModInitializer {
 	// ------------------------------------------------------------------ helpers
 
 	private static void attack(Minecraft mc, LocalPlayer player, Entity target) {
+		// Independent shield breaker: it is evaluated on every normal attack path,
+		// including Auto Attack, without requiring Auto Fight to be enabled.
+		if (target instanceof Player opponent && opponent.isBlocking() && shieldBreaker) {
+			if (shieldCountTarget != opponent) {
+				shieldCountTarget = opponent;
+				swordHitsOnShield = 0;
+			}
+			if (player.getMainHandItem().is(ItemTags.SWORDS)) {
+				if (swordHitsOnShield >= shieldSwordHits) {
+					int axeSlot = findAxeSlot(player);
+					if (axeSlot >= 0) {
+						int previousSlot = player.getInventory().getSelectedSlot();
+						player.getInventory().setSelectedSlot(axeSlot);
+						mc.gameMode.attack(player, target);
+						player.swing(InteractionHand.MAIN_HAND);
+						player.getInventory().setSelectedSlot(previousSlot);
+						swordHitsOnShield = 0;
+						return;
+					}
+				} else {
+					swordHitsOnShield++;
+				}
+			}
+		} else if (target != shieldCountTarget || !(target instanceof Player p && p.isBlocking())) {
+			shieldCountTarget = null;
+			swordHitsOnShield = 0;
+		}
 		mc.gameMode.attack(player, target);
 		player.swing(InteractionHand.MAIN_HAND);
 	}

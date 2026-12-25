@@ -12,7 +12,7 @@ import net.minecraft.world.entity.player.Player;
 public class AutoCombatScreen extends Screen {
     private int page = 0;
 
-    public AutoCombatScreen() { super(Component.literal("AutoCombat")); }
+    public AutoCombatScreen() { super(Component.literal("Bonk Client")); }
 
     @Override
     protected void init() { rebuild(); }
@@ -35,12 +35,15 @@ public class AutoCombatScreen extends Screen {
             addRenderableWidget(Button.builder(label("Shield Breaker", AutoAttackClient.isShieldBreaker()), b -> {
                 AutoAttackClient.setShieldBreaker(!AutoAttackClient.isShieldBreaker()); rebuild();
             }).pos(cx - 100, top + 50).size(200, 20).build());
+            addRenderableWidget(Button.builder(Component.literal("Sword hits before axe: " + AutoAttackClient.getShieldSwordHits()), b -> {
+                AutoAttackClient.cycleShieldSwordHits(); rebuild();
+            }).pos(cx - 100, top + 75).size(200, 20).build());
             addRenderableWidget(Button.builder(Component.literal("Lock range: " + (int)AutoAttackClient.getLockRange() + " blocks"), b -> {
                 AutoAttackClient.cycleLockRange(); rebuild();
-            }).pos(cx - 100, top + 75).size(200, 20).build());
+            }).pos(cx - 100, top + 100).size(200, 20).build());
             addRenderableWidget(Button.builder(Component.literal("Preferred spacing: " + AutoAttackClient.getCloseEnough()), b -> {
                 AutoAttackClient.cycleSpacing(); rebuild();
-            }).pos(cx - 100, top + 100).size(200, 20).build());
+            }).pos(cx - 100, top + 125).size(200, 20).build());
         } else {
             addRenderableWidget(Button.builder(label("Coordinates", AutoAttackClient.showCoordinates()), b -> {
                 AutoAttackClient.toggleCoordinates(); rebuild();
@@ -69,7 +72,7 @@ public class AutoCombatScreen extends Screen {
         super.render(g, mouseX, mouseY, delta);
         int cx = width / 2;
         int top = height / 2 - 82;
-        g.drawCenteredString(font, "AUTOCOMBAT", cx, top - 51, 0xFFFFFFFF);
+        g.drawCenteredString(font, "BONK CLIENT", cx, top - 51, 0xFFFFFFFF);
         if (page == 0) {
             g.drawCenteredString(font, "Combat modules", cx, top + 128, 0xFFB8C7D9);
             g.drawCenteredString(font, "Cobweb Combo: press " + AutoAttackClient.getCobwebKeyName() + " once", cx, top + 143, 0xFFB8C7D9);
