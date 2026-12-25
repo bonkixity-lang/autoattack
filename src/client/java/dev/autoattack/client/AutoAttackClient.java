@@ -17,6 +17,8 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.tags.ItemTags;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -24,7 +26,9 @@ import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
 /**
@@ -45,8 +49,11 @@ public class AutoAttackClient implements ClientModInitializer {
 	private static final double CLOSE_ENOUGH = 2.3;
 
 	private static KeyMapping menuKey;
+	private static KeyMapping cobwebKey;
 	private static boolean autoAttack = false;
 	private static boolean autoFight = false;
+	private static boolean cobwebCombo = false;
+	private static Player cobwebTarget = null;	
 
 	private static Player lockedTarget = null;
 	private static boolean drivingKeys = false;
@@ -55,10 +62,18 @@ public class AutoAttackClient implements ClientModInitializer {
 
 	public static boolean isAutoAttack() { return autoAttack; }
 	public static boolean isAutoFight() { return autoFight; }
+	public static boolean isCobwebCombo() { return cobwebCombo; }
+	public static String getCobwebKeyName() { return cobwebKey.getTranslatedKeyMessage().getString(); }
 
 	public static void setAutoAttack(boolean value) {
 		autoAttack = value;
 		announce("Auto Attack", value);
+	}
+
+	public static void setCobwebCombo(boolean value) {
+		cobwebCombo = value;
+		cobwebTarget = null;
+		announce("Cobweb Combo", value);
 	}
 
 	public static void setAutoFight(boolean value) {
@@ -82,6 +97,7 @@ public class AutoAttackClient implements ClientModInitializer {
 	public void onInitializeClient() {
 		KeyMapping.Category category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("autoattack", "main"));
 		menuKey = KeyBindingHelper.registerKeyBinding(new KeyMapping("key.autoattack.toggle", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_J, category));
+		cobwebKey = KeyBindingHelper.registerKeyBinding(new KeyMapping("key.autoattack.cobweb_combo", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_BACKSPACE, category));
 		ClientTickEvents.END_CLIENT_TICK.register(AutoAttackClient::onTick);
 	}
 
@@ -93,7 +109,9 @@ public class AutoAttackClient implements ClientModInitializer {
 		if (player == null || mc.level == null || mc.gameMode == null) {
 			autoAttack = false;
 			autoFight = false;
+			cobwebCombo = false;
 			lockedTarget = null;
+			cobwebTarget = null;
 			drivingKeys = false;
 			while (menuKey.consumeClick()) {
 				// swallow presses made outside a world
@@ -105,6 +123,9 @@ public class AutoAttackClient implements ClientModInitializer {
 			if (mc.screen == null) {
 				mc.setScreen(new AutoCombatScreen());
 			}
+		}
+		while (cobwebKey.consumeClick()) {
+			setCobwebCombo(!cobwebCombo);
 		}
 
 		// Pause (and let go of the keys) while a menu is open, or when dead / spectating.
@@ -118,6 +139,9 @@ public class AutoAttackClient implements ClientModInitializer {
 		}
 		if (autoAttack) {
 			runAutoAttack(mc, player);
+		}
+		if (cobwebCombo) {
+			runCobwebCombo(mc, player);
 		}
 	}
 
@@ -166,6 +190,62 @@ public class AutoAttackClient implements ClientModInitializer {
 			return !other.isCreative();
 		}
 		return living.getType().getCategory() == MobCategory.MONSTER;
+	}
+
+	// ------------------------------------------------------------------ Cobweb Combo
+
+	/**
+	 * Toggle with the configurable Cobweb Combo key. The combo only triggers when
+	 * the player is already looking directly at a valid player in normal reach.
+	 */
+	private static void runCobwebCombo(Minecraft mc, LocalPlayer player) {
+		if (player.isUsingItem() || player.getAttackStrengthScale(0.0F) < 1.0F) {
+			return;
+		}
+		if (cobwebTarget == null || !isLockable(player, cobwebTarget)) {
+			cobwebTarget = findNearestPlayer(mc.level, player);
+		}
+		if (cobwebTarget == null) {
+			return;
+		}
+
+		Player target = cobwebTarget;
+		double distance = distanceToBox(player.getEyePosition(), target.getBoundingBox());
+		if (distance > REACH || !player.hasLineOfSight(target) || !isLookingAtTarget(player, target)) {
+			return;
+		}
+
+		int swordSlot = findBestSwordSlot(player);
+		int webSlot = findHotbarItem(player, Items.COBWEB);
+		if (swordSlot < 0 || webSlot < 0) {
+			warn(player, swordSlot < 0 ? "Cobweb Combo needs a sword in your hotbar" : "Cobweb Combo needs cobwebs in your hotbar");
+			return;
+		}
+
+		int previousSlot = player.getInventory().getSelectedSlot();
+		player.getInventory().setSelectedSlot(swordSlot);
+		attack(mc, player, target);
+
+		// Place into the target's feet-level cell by clicking the top of the block
+		// directly beneath it. The server still performs the final placement check.
+		BlockPos supportPos = BlockPos.containing(target.getX(), target.getY() - 0.05, target.getZ());
+		BlockPos webPos = supportPos.above();
+		if (mc.level.getBlockState(webPos).canBeReplaced()) {
+			Vec3 hit = Vec3.atCenterOf(supportPos).add(0.0, 0.5, 0.0);
+			player.getInventory().setSelectedSlot(webSlot);
+			mc.gameMode.useItemOn(player, InteractionHand.MAIN_HAND,
+					new BlockHitResult(hit, Direction.UP, supportPos, false));
+		}
+		player.getInventory().setSelectedSlot(previousSlot == webSlot || previousSlot == swordSlot ? swordSlot : previousSlot);
+	}
+
+	private static int findHotbarItem(LocalPlayer player, net.minecraft.world.item.Item item) {
+		for (int slot = 0; slot < 9; slot++) {
+			if (player.getInventory().getItem(slot).is(item)) {
+				return slot;
+			}
+		}
+		return -1;
 	}
 
 	// ------------------------------------------------------------------ Auto Fight
