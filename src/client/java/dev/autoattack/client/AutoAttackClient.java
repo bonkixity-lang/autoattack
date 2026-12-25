@@ -1,6 +1,10 @@
 package dev.autoattack.client;
 
 import java.util.List;
+import java.util.Properties;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import org.lwjgl.glfw.GLFW;
@@ -27,6 +31,8 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -44,40 +50,124 @@ public class AutoAttackClient implements ClientModInitializer {
 	/** Attack reach in blocks (vanilla survival reach). */
 	private static final double REACH = 3.0;
 	/** How far away Auto Fight will lock onto a player. */
-	private static final double LOCK_RANGE = 20.0;
+	private static double lockRange = 20.0;
 	/** Auto Fight walks toward the target until it is this close. */
-	private static final double CLOSE_ENOUGH = 2.3;
+	private static double closeEnough = 2.3;
 
 	private static KeyMapping menuKey;
 	private static KeyMapping cobwebKey;
 	private static boolean autoAttack = false;
 	private static boolean autoFight = false;
-	private static boolean cobwebCombo = false;
-	private static Player cobwebTarget = null;	
+	private static boolean cobwebComboRequested = false;
+	private static boolean shieldBreaker = true;
+	private static int critWaitTicks = 0;
+	private static Player cobwebTarget = null;
+	private static int cobwebStage = 0; // 0 idle, 1 acquire/crit, 2 place after hit
+	private static int cobwebDelay = 0;
+	private static int survivalActionCooldown = 0;
+	private static int retreatTicks = 0;
+	private static int savedCombatSlot = -1;
 
 	private static Player lockedTarget = null;
 	private static boolean drivingKeys = false;
 	private static int tickCounter = 0;
 	private static int lastWarnTick = -1000;
+	private static boolean showCoordinates = true;
+	private static boolean showArmorStatus = true;
+	private static boolean showEffectStatus = true;
+	private static boolean showTargetStatus = true;
+	private static Path configPath;
+
 
 	public static boolean isAutoAttack() { return autoAttack; }
 	public static boolean isAutoFight() { return autoFight; }
-	public static boolean isCobwebCombo() { return cobwebCombo; }
+	public static boolean isCobwebCombo() { return cobwebComboRequested; }
+	public static boolean isShieldBreaker() { return shieldBreaker; }
+	public static boolean showCoordinates() { return showCoordinates; }
+	public static boolean showArmorStatus() { return showArmorStatus; }
+	public static boolean showEffectStatus() { return showEffectStatus; }
+	public static boolean showTargetStatus() { return showTargetStatus; }
+	public static double getLockRange() { return lockRange; }
+	public static double getCloseEnough() { return closeEnough; }
+
+	public static void cycleLockRange() {
+		lockRange = lockRange >= 30.0 ? 10.0 : lockRange + 5.0;
+		saveConfig();
+	}
+	public static void cycleSpacing() {
+		closeEnough = closeEnough >= 3.2 ? 2.0 : Math.round((closeEnough + 0.3) * 10.0) / 10.0;
+		saveConfig();
+	}
+	public static void toggleCoordinates() { showCoordinates = !showCoordinates; saveConfig(); }
+	public static void toggleArmorStatus() { showArmorStatus = !showArmorStatus; saveConfig(); }
+	public static void toggleEffectStatus() { showEffectStatus = !showEffectStatus; saveConfig(); }
+	public static void toggleTargetStatus() { showTargetStatus = !showTargetStatus; saveConfig(); }
+
+	private static void loadConfig() {
+		Minecraft mc = Minecraft.getInstance();
+		configPath = mc.gameDirectory.toPath().resolve("config").resolve("autoattack.properties");
+		Properties p = new Properties();
+		try {
+			if (Files.exists(configPath)) {
+				try (var in = Files.newInputStream(configPath)) { p.load(in); }
+			}
+			autoAttack = Boolean.parseBoolean(p.getProperty("autoAttack", "false"));
+			autoFight = Boolean.parseBoolean(p.getProperty("autoFight", "false"));
+			shieldBreaker = Boolean.parseBoolean(p.getProperty("shieldBreaker", "true"));
+			showCoordinates = Boolean.parseBoolean(p.getProperty("showCoordinates", "true"));
+			showArmorStatus = Boolean.parseBoolean(p.getProperty("showArmorStatus", "true"));
+			showEffectStatus = Boolean.parseBoolean(p.getProperty("showEffectStatus", "true"));
+			showTargetStatus = Boolean.parseBoolean(p.getProperty("showTargetStatus", "true"));
+			lockRange = Double.parseDouble(p.getProperty("lockRange", "20.0"));
+			closeEnough = Double.parseDouble(p.getProperty("closeEnough", "2.3"));
+		} catch (Exception ignored) { }
+	}
+
+	private static void saveConfig() {
+		if (configPath == null) return;
+		Properties p = new Properties();
+		p.setProperty("autoAttack", Boolean.toString(autoAttack));
+		p.setProperty("autoFight", Boolean.toString(autoFight));
+		p.setProperty("shieldBreaker", Boolean.toString(shieldBreaker));
+		p.setProperty("showCoordinates", Boolean.toString(showCoordinates));
+		p.setProperty("showArmorStatus", Boolean.toString(showArmorStatus));
+		p.setProperty("showEffectStatus", Boolean.toString(showEffectStatus));
+		p.setProperty("showTargetStatus", Boolean.toString(showTargetStatus));
+		p.setProperty("lockRange", Double.toString(lockRange));
+		p.setProperty("closeEnough", Double.toString(closeEnough));
+		try {
+			Files.createDirectories(configPath.getParent());
+			try (var out = Files.newOutputStream(configPath)) { p.store(out, "AutoCombat settings"); }
+		} catch (IOException ignored) { }
+	}
 	public static String getCobwebKeyName() { return cobwebKey.getTranslatedKeyMessage().getString(); }
 
 	public static void setAutoAttack(boolean value) {
 		autoAttack = value;
+		saveConfig();
 		announce("Auto Attack", value);
 	}
 
-	public static void setCobwebCombo(boolean value) {
-		cobwebCombo = value;
-		cobwebTarget = null;
-		announce("Cobweb Combo", value);
+	public static void activateCobwebCombo() {
+		// A key press starts exactly one sequence. It is never a persistent toggle.
+		if (cobwebStage == 0) {
+			cobwebComboRequested = true;
+			cobwebTarget = null;
+			cobwebStage = 1;
+			cobwebDelay = 0;
+			announce("Cobweb Combo", true);
+		}
+	}
+
+	public static void setShieldBreaker(boolean value) {
+		shieldBreaker = value;
+		saveConfig();
+		announce("Shield Breaker", value);
 	}
 
 	public static void setAutoFight(boolean value) {
 		autoFight = value;
+		saveConfig();
 		lockedTarget = null;
 		if (!value) {
 			releaseKeys(Minecraft.getInstance());
@@ -98,6 +188,7 @@ public class AutoAttackClient implements ClientModInitializer {
 		KeyMapping.Category category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("autoattack", "main"));
 		menuKey = KeyBindingHelper.registerKeyBinding(new KeyMapping("key.autoattack.toggle", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_J, category));
 		cobwebKey = KeyBindingHelper.registerKeyBinding(new KeyMapping("key.autoattack.cobweb_combo", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_BACKSPACE, category));
+		loadConfig();
 		ClientTickEvents.END_CLIENT_TICK.register(AutoAttackClient::onTick);
 	}
 
@@ -109,9 +200,11 @@ public class AutoAttackClient implements ClientModInitializer {
 		if (player == null || mc.level == null || mc.gameMode == null) {
 			autoAttack = false;
 			autoFight = false;
-			cobwebCombo = false;
-			lockedTarget = null;
+			cobwebComboRequested = false;
+			cobwebStage = 0;
 			cobwebTarget = null;
+			savedCombatSlot = -1;
+			lockedTarget = null;
 			drivingKeys = false;
 			while (menuKey.consumeClick()) {
 				// swallow presses made outside a world
@@ -125,7 +218,7 @@ public class AutoAttackClient implements ClientModInitializer {
 			}
 		}
 		while (cobwebKey.consumeClick()) {
-			setCobwebCombo(!cobwebCombo);
+			activateCobwebCombo();
 		}
 
 		// Pause (and let go of the keys) while a menu is open, or when dead / spectating.
@@ -140,7 +233,7 @@ public class AutoAttackClient implements ClientModInitializer {
 		if (autoAttack) {
 			runAutoAttack(mc, player);
 		}
-		if (cobwebCombo) {
+		if (cobwebComboRequested) {
 			runCobwebCombo(mc, player);
 		}
 	}
@@ -194,49 +287,78 @@ public class AutoAttackClient implements ClientModInitializer {
 
 	// ------------------------------------------------------------------ Cobweb Combo
 
-	/**
-	 * Toggle with the configurable Cobweb Combo key. The combo only triggers when
-	 * the player is already looking directly at a valid player in normal reach.
-	 */
+	/** One key press runs a single approach -> falling hit -> cobweb -> stop sequence. */
 	private static void runCobwebCombo(Minecraft mc, LocalPlayer player) {
-		if (player.isUsingItem() || player.getAttackStrengthScale(0.0F) < 1.0F) {
+		// One-shot state machine: acquire and land one sword hit, place one web,
+		// restore the previous hotbar slot, then return all movement control.
+		if (cobwebStage == 1) {
+			if (cobwebTarget == null || !isLockable(player, cobwebTarget)) {
+				cobwebTarget = findNearestPlayer(mc.level, player);
+			}
+			Player target = cobwebTarget;
+			if (target == null) { finishCobwebCombo(player, "No valid player nearby"); return; }
+			int swordSlot = findBestSwordSlot(player);
+			int webSlot = findHotbarItem(player, Items.COBWEB);
+			if (swordSlot < 0 || webSlot < 0) {
+				finishCobwebCombo(player, swordSlot < 0 ? "Cobweb Combo needs a sword in your hotbar" : "Cobweb Combo needs cobwebs in your hotbar");
+				return;
+			}
+			if (savedCombatSlot < 0) savedCombatSlot = player.getInventory().getSelectedSlot();
+			player.getInventory().setSelectedSlot(swordSlot);
+			faceTargetSmooth(player, target, 0.42F);
+			double comboDistance = distanceToBox(player.getEyePosition(), target.getBoundingBox());
+			mc.options.keyUp.setDown(comboDistance > 2.7);
+			mc.options.keySprint.setDown(comboDistance > 3.5);
+			drivingKeys = true;
+			if (comboDistance <= REACH
+					&& player.hasLineOfSight(target) && isLookingAtTarget(player, target)
+					&& !player.isUsingItem() && player.getAttackStrengthScale(0.0F) >= 1.0F) {
+				if (player.onGround() && !player.isInWaterOrBubble() && !player.isPassenger()) {
+					mc.options.keyJump.setDown(true);
+					drivingKeys = true;
+				} else if (player.getDeltaMovement().y < -0.08 && !player.isInWaterOrBubble()
+						&& !player.onClimbable() && !player.isPassenger()) {
+					mc.options.keyJump.setDown(false);
+					attack(mc, player, target);
+					cobwebStage = 2;
+					cobwebDelay = 2;
+				} else if (critWaitTicks++ > 8) {
+					// Do not hang forever if a critical cannot be produced.
+					mc.options.keyJump.setDown(false);
+					critWaitTicks = 0;
+				}
+			}
 			return;
 		}
-		if (cobwebTarget == null || !isLockable(player, cobwebTarget)) {
-			cobwebTarget = findNearestPlayer(mc.level, player);
+		if (cobwebStage == 2) {
+			if (cobwebDelay-- > 0) return;
+			Player target = cobwebTarget;
+			int webSlot = findHotbarItem(player, Items.COBWEB);
+			if (target != null && target.isAlive() && webSlot >= 0) {
+				BlockPos targetFeet = BlockPos.containing(target.getX(), target.getY(), target.getZ());
+				if (mc.level.getBlockState(targetFeet).canBeReplaced()) {
+					BlockPos support = targetFeet.below();
+					if (!mc.level.getBlockState(support).isAir()) {
+						player.getInventory().setSelectedSlot(webSlot);
+						Vec3 hit = Vec3.atCenterOf(support).add(0.0, 0.5, 0.0);
+						mc.gameMode.useItemOn(player, InteractionHand.MAIN_HAND,
+								new BlockHitResult(hit, Direction.UP, support, false));
+					}
+				}
+			}
+			finishCobwebCombo(player, "Cobweb Combo complete — control returned");
 		}
-		if (cobwebTarget == null) {
-			return;
-		}
+	}
 
-		Player target = cobwebTarget;
-		double distance = distanceToBox(player.getEyePosition(), target.getBoundingBox());
-		if (distance > REACH || !player.hasLineOfSight(target) || !isLookingAtTarget(player, target)) {
-			return;
-		}
-
-		int swordSlot = findBestSwordSlot(player);
-		int webSlot = findHotbarItem(player, Items.COBWEB);
-		if (swordSlot < 0 || webSlot < 0) {
-			warn(player, swordSlot < 0 ? "Cobweb Combo needs a sword in your hotbar" : "Cobweb Combo needs cobwebs in your hotbar");
-			return;
-		}
-
-		int previousSlot = player.getInventory().getSelectedSlot();
-		player.getInventory().setSelectedSlot(swordSlot);
-		attack(mc, player, target);
-
-		// Place into the target's feet-level cell by clicking the top of the block
-		// directly beneath it. The server still performs the final placement check.
-		BlockPos supportPos = BlockPos.containing(target.getX(), target.getY() - 0.05, target.getZ());
-		BlockPos webPos = supportPos.above();
-		if (mc.level.getBlockState(webPos).canBeReplaced()) {
-			Vec3 hit = Vec3.atCenterOf(supportPos).add(0.0, 0.5, 0.0);
-			player.getInventory().setSelectedSlot(webSlot);
-			mc.gameMode.useItemOn(player, InteractionHand.MAIN_HAND,
-					new BlockHitResult(hit, Direction.UP, supportPos, false));
-		}
-		player.getInventory().setSelectedSlot(previousSlot == webSlot || previousSlot == swordSlot ? swordSlot : previousSlot);
+	private static void finishCobwebCombo(LocalPlayer player, String message) {
+		if (savedCombatSlot >= 0) player.getInventory().setSelectedSlot(savedCombatSlot);
+		releaseKeys(Minecraft.getInstance());
+		savedCombatSlot = -1;
+		cobwebComboRequested = false;
+		cobwebStage = 0;
+		cobwebTarget = null;
+		critWaitTicks = 0;
+		player.displayClientMessage(Component.literal(message), true);
 	}
 
 	private static int findHotbarItem(LocalPlayer player, net.minecraft.world.item.Item item) {
@@ -251,58 +373,141 @@ public class AutoAttackClient implements ClientModInitializer {
 	// ------------------------------------------------------------------ Auto Fight
 
 	private static void runAutoFight(Minecraft mc, LocalPlayer player) {
-		// Sword only: make sure a sword is in hand.
-		if (!player.getMainHandItem().is(ItemTags.SWORDS)) {
-			int slot = findBestSwordSlot(player);
-			if (slot < 0) {
-				warn(player, "Auto Fight needs a sword in your hotbar");
-				releaseKeys(mc);
+		if (survivalActionCooldown > 0) survivalActionCooldown--;
+		if (retreatTicks > 0) retreatTicks--;
+
+		// Emergency totem policy: only swap below 3 hearts, and only when neither
+		// Resistance nor absorption is currently protecting the player.
+		if (player.getHealth() < 6.0F && !player.hasEffect(MobEffects.RESISTANCE)
+				&& player.getAbsorptionAmount() <= 0.0F) {
+				swapTotemToOffhand(player);
+		}
+
+		// Start eating a golden apple at roughly five hearts when one is available.
+		if (player.getHealth() <= 10.0F && !player.isUsingItem() && survivalActionCooldown == 0) {
+			int gapSlot = findHotbarItem(player, Items.GOLDEN_APPLE);
+			if (gapSlot >= 0) {
+				player.getInventory().setSelectedSlot(gapSlot);
+				mc.gameMode.useItem(player, InteractionHand.MAIN_HAND);
+				survivalActionCooldown = 12;
 				return;
 			}
+		}
+
+		// If critically low, disengage with an ender pearl instead of continuing
+		// to trade hits. Aim away from the target and hand control back afterward.
+		if (player.getHealth() <= 8.0F && survivalActionCooldown == 0 && retreatTicks == 0) {
+			Player danger = lockedTarget != null && isLockable(player, lockedTarget)
+					? lockedTarget : findNearestPlayer(mc.level, player);
+			int pearlSlot = findHotbarItem(player, Items.ENDER_PEARL);
+			if (danger != null && pearlSlot >= 0) {
+				Vec3 away = player.position().subtract(danger.position());
+				float yaw = (float) Math.toDegrees(Math.atan2(away.z, away.x)) - 90.0F;
+				player.setYRot(yaw);
+				player.setXRot(-18.0F);
+				player.getInventory().setSelectedSlot(pearlSlot);
+				mc.gameMode.useItem(player, InteractionHand.MAIN_HAND);
+				survivalActionCooldown = 40;
+				retreatTicks = 50;
+				return;
+			}
+		}
+
+		if (!player.getMainHandItem().is(ItemTags.SWORDS)) {
+			int slot = findBestSwordSlot(player);
+			if (slot < 0) { warn(player, "Auto Fight needs a sword in your hotbar"); releaseKeys(mc); return; }
 			player.getInventory().setSelectedSlot(slot);
 		}
 
-		// Lock onto the nearest player (and stay locked until they die or get out of range).
-		if (lockedTarget == null || !isLockable(player, lockedTarget)) {
-			lockedTarget = findNearestPlayer(mc.level, player);
-		}
-		if (lockedTarget == null) {
-			releaseKeys(mc);
-			return;
-		}
+		if (lockedTarget == null || !isLockable(player, lockedTarget)) lockedTarget = findNearestPlayer(mc.level, player);
+		if (lockedTarget == null) { releaseKeys(mc); return; }
 		Player target = lockedTarget;
+		faceTargetSmooth(player, target, 0.22F);
 
-		// Instantly face them.
+		double distance = distanceToBox(player.getEyePosition(), target.getBoundingBox());
+		boolean forward = distance > closeEnough;
+		boolean strafeLeft = false, strafeRight = false;
+		if (distance <= 4.5) {
+			boolean leftPhase = (tickCounter / 18) % 2 == 0;
+			strafeLeft = leftPhase;
+			strafeRight = !leftPhase;
+		}
+		mc.options.keyUp.setDown(forward && retreatTicks == 0);
+		mc.options.keySprint.setDown(distance > 3.5 && retreatTicks == 0);
+		mc.options.keyLeft.setDown(strafeLeft && retreatTicks == 0);
+		mc.options.keyRight.setDown(strafeRight && retreatTicks == 0);
+		drivingKeys = true;
+
+		boolean canAttack = distance <= REACH && !player.isUsingItem()
+				&& player.getAttackStrengthScale(0.0F) >= 1.0F
+				&& player.hasLineOfSight(target) && isLookingAtTarget(player, target);
+		if (canAttack) {
+			// Jump once, then attack only on the descending part of the jump for
+			// genuine vanilla critical-hit conditions. No repeated jump-spam.
+			if (player.onGround() && !player.isInWaterOrBubble() && !player.isPassenger()) {
+				mc.options.keyJump.setDown(true);
+				critWaitTicks = 1;
+			} else if (player.getDeltaMovement().y < -0.08 && !player.isInWaterOrBubble()
+					&& !player.onClimbable() && !player.isPassenger()) {
+				mc.options.keyJump.setDown(false);
+				performFightAttack(mc, player, target);
+				critWaitTicks = 0;
+			} else if (critWaitTicks > 8) {
+				mc.options.keyJump.setDown(false);
+				critWaitTicks = 0;
+			}
+		} else {
+			mc.options.keyJump.setDown(false);
+			critWaitTicks = 0;
+		}
+	}
+
+	private static void faceTargetSmooth(LocalPlayer player, Player target, float factor) {
 		Vec3 eye = player.getEyePosition();
 		AABB box = target.getBoundingBox();
 		double dx = (box.minX + box.maxX) / 2.0 - eye.x;
 		double dy = box.minY + (box.maxY - box.minY) * 0.7 - eye.y;
 		double dz = (box.minZ + box.maxZ) / 2.0 - eye.z;
 		double flat = Math.sqrt(dx * dx + dz * dz);
-		player.setYRot((float) Math.toDegrees(Math.atan2(dz, dx)) - 90.0F);
-		player.setXRot((float) -Math.toDegrees(Math.atan2(dy, flat)));
+		float yaw = (float) Math.toDegrees(Math.atan2(dz, dx)) - 90.0F;
+		float pitch = (float) -Math.toDegrees(Math.atan2(dy, flat));
+		player.setYRot(Mth.rotLerp(factor, player.getYRot(), yaw));
+		player.setXRot(Mth.lerp(factor, player.getXRot(), pitch));
+	}
 
-		// Walk up to them, sprint when far away, circle-strafe when close.
-		double distance = distanceToBox(eye, box);
-		boolean forward = distance > CLOSE_ENOUGH;
-		boolean strafeLeft = false;
-		boolean strafeRight = false;
-		if (distance <= 4.0) {
-			boolean leftPhase = (tickCounter / 25) % 2 == 0;
-			strafeLeft = leftPhase;
-			strafeRight = !leftPhase;
+	private static void swapTotemToOffhand(LocalPlayer player) {
+		Inventory inventory = player.getInventory();
+		if (player.getOffhandItem().is(Items.TOTEM_OF_UNDYING)) return;
+		for (int slot = 0; slot < 9; slot++) {
+			if (inventory.getItem(slot).is(Items.TOTEM_OF_UNDYING)) {
+				ItemStack held = inventory.getItem(slot);
+				ItemStack offhand = player.getOffhandItem().copy();
+				inventory.setItem(slot, offhand);
+				inventory.setItem(40, held);
+				return;
+			}
 		}
-		mc.options.keyUp.setDown(forward);
-		mc.options.keySprint.setDown(distance > 3.5);
-		mc.options.keyLeft.setDown(strafeLeft);
-		mc.options.keyRight.setDown(strafeRight);
-		drivingKeys = true;
+	}
 
-		// Swing when the sword is recharged and they are in reach.
-		if (distance <= REACH && !player.isUsingItem() && player.getAttackStrengthScale(0.0F) >= 1.0F
-				&& player.hasLineOfSight(target) && isLookingAtTarget(player, target)) {
-			attack(mc, player, target);
+	private static void performFightAttack(Minecraft mc, LocalPlayer player, Player target) {
+		int swordSlot = findBestSwordSlot(player);
+		if (shieldBreaker && target.isBlocking()) {
+			int axeSlot = findAxeSlot(player);
+			if (axeSlot >= 0) {
+				player.getInventory().setSelectedSlot(axeSlot);
+				attack(mc, player, target);
+				if (swordSlot >= 0) player.getInventory().setSelectedSlot(swordSlot);
+				return;
+			}
 		}
+		attack(mc, player, target);
+	}
+
+	private static int findAxeSlot(LocalPlayer player) {
+		for (int slot = 0; slot < 9; slot++) {
+			if (player.getInventory().getItem(slot).is(ItemTags.AXES)) return slot;
+		}
+		return -1;
 	}
 
 	private static int findBestSwordSlot(LocalPlayer player) {
@@ -340,7 +545,7 @@ public class AutoAttackClient implements ClientModInitializer {
 		if (other == self || !other.isAlive() || other.isDeadOrDying() || other.isSpectator() || other.isCreative() || self.isAlliedTo(other)) {
 			return false;
 		}
-		return distanceToBox(self.getEyePosition(), other.getBoundingBox()) <= LOCK_RANGE;
+		return distanceToBox(self.getEyePosition(), other.getBoundingBox()) <= lockRange;
 	}
 
 	// ------------------------------------------------------------------ helpers
@@ -356,6 +561,7 @@ public class AutoAttackClient implements ClientModInitializer {
 			mc.options.keySprint.setDown(false);
 			mc.options.keyLeft.setDown(false);
 			mc.options.keyRight.setDown(false);
+			mc.options.keyJump.setDown(false);
 			drivingKeys = false;
 		}
 	}

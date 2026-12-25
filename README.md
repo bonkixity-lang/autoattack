@@ -1,23 +1,29 @@
-# Auto Combat (Fabric, Minecraft 1.21.11)
+# AutoCombat (Fabric 1.21.11)
 
-Client-side mod. Press **J** to open the menu (rebind it in Options > Controls > Key Binds).
+Client-side Minecraft mod. Press **J** to open the configuration screen.
 
-**Auto Attack** - hits the closest hostile mob or player within 3 blocks whenever the held item's
-cooldown is fully recharged, but only when your crosshair/view ray intersects the target. It does not move or aim for you. Ignores passive animals, pets,
-villagers, teammates, creative-mode players and anything behind a wall.
+## Menu
+- **Combat** page: Auto Attack, Auto Fight, Shield Breaker, target lock range, and preferred engagement spacing.
+- **Utilities** page: live coordinates, armor durability, active-effect count, and target-lock status.
+- Settings are saved to `config/autoattack.properties` and restored on the next launch.
 
-**Auto Fight (sword only)** - instantly locks onto the nearest player (within 20 blocks), turns to
-face them, walks up to them, circle-strafes and swings. It switches to the best sword in your
-hotbar and does nothing if you have none. You can use Auto Fight and Auto Attack together or
-separately.
+## Controls
+- **J**: open AutoCombat configuration.
+- **Cobweb Combo key** (Backspace by default): starts one one-shot sequence. It acquires a nearby player, approaches, attempts one falling sword hit, attempts one cobweb placement, restores the previous hotbar slot, and stops. Rebind it in **Options > Controls > Auto Combat**.
 
-Both pause while a menu is open and switch off when you leave a world. Requires Fabric Loader,
-Fabric API, Minecraft 1.21.11, Java 21. Many servers forbid automatic combat - use it in singleplayer
-or where it is allowed.
+## Combat features
+- Auto Attack only attacks a valid target whose hitbox intersects the player's view ray and is within 3 blocks.
+- Auto Fight tracks the nearest valid player, smoothly turns toward them, approaches, circle-strafes, and attempts attacks during the falling part of a jump for vanilla critical-hit conditions.
+- Shield Breaker switches to a hotbar axe when the target is actively blocking, then returns to the sword.
+- Emergency totem swap: below 3 hearts, if the player has neither Resistance nor absorption, a hotbar totem is moved to the offhand.
+- Golden-apple use is attempted at 5 hearts or below when one is available.
+- At 4 hearts or below, Auto Fight attempts to disengage with an ender pearl when one is available.
 
+## Notes
+- The Utilities page is an in-menu live status panel; it does not draw a permanent HUD overlay.
+- This is a standalone Fabric mod. It does not patch, inject into, or bypass another client such as Bonk Client.
+- Combat automation may be prohibited on multiplayer servers. Use only where permitted by the server rules.
+- Potion automation, XP-bottle mending, water/wind-charge escapes, and advanced shield use are not implemented in this source.
 
-## Cobweb Combo keybind
-
-The Cobweb Combo is registered as a normal Fabric key binding (default: Backspace). It can be rebound in Minecraft's Options > Controls > Key Binds screen under the Auto Combat category. The Auto Combat menu displays the currently assigned key and also includes an on/off toggle.
-
-When enabled, the combo requires a sword and cobwebs in the hotbar. It only triggers against a valid player that is already within normal reach, visible, and directly under the crosshair. It attacks with the sword and then sends a cobweb placement interaction for the target's feet-level block. Actual placement is still subject to server-side block and interaction validation.
+## Build
+Run `./gradlew build` with Java 21 and network access so Gradle can download the wrapper distribution and Minecraft/Fabric dependencies.

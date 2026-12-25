@@ -1,5 +1,5 @@
 {
-	"key.autoattack.toggle": "Open Auto Combat Menu",
-	"key.autoattack.cobweb_combo": "Toggle Cobweb Combo",
-	"key.category.autoattack.main": "Auto Combat"
+  "key.category.autoattack.main": "AutoCombat",
+  "key.autoattack.toggle": "Open Auto Combat Menu",
+  "key.autoattack.cobweb_combo": "Activate One-Shot Cobweb Combo"
 }
