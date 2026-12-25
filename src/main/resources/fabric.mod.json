@@ -3,7 +3,7 @@
 	"id": "autoattack",
 	"version": "${version}",
 	"name": "Auto Attack",
-	"description": "Press J to toggle an auto-attack that hits hostile mobs and players within 3 blocks, timed to the cooldown of the item you are holding.",
+	"description": "Press J to open the Auto Combat menu: Auto Attack (hits hostile mobs and players within 3 blocks, timed to your weapon cooldown) and Auto Fight (locks onto the nearest player and fights with a sword).",
 	"authors": [
 		"You"
 	],

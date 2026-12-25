@@ -12,125 +12,277 @@ import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.tags.ItemTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * Auto Attack (client side).
+ * Auto Combat (client side). Press J to open the menu.
  *
- * Press J to switch it on or off. While it is on, the mod attacks the closest hostile mob or
- * player within {@link #REACH} blocks, but only once the held item's attack cooldown is fully
- * recharged. The vanilla cooldown already depends on the item in your hand (sword, axe, mace,
- * fist ...), so every weapon is automatically timed correctly.
+ * Auto Attack: hits the closest hostile mob or player within 3 blocks whenever the held item's
+ *              cooldown is fully recharged. Does not move or aim for you.
+ * Auto Fight:  locks onto the nearest player, turns to face them, walks up to them, circle-strafes
+ *              and swings. Sword only: it switches to the best sword in your hotbar and does nothing
+ *              if you have none.
  */
 public class AutoAttackClient implements ClientModInitializer {
 	/** Attack reach in blocks (vanilla survival reach). */
 	private static final double REACH = 3.0;
+	/** How far away Auto Fight will lock onto a player. */
+	private static final double LOCK_RANGE = 20.0;
+	/** Auto Fight walks toward the target until it is this close. */
+	private static final double CLOSE_ENOUGH = 2.3;
 
-	private static KeyMapping toggleKey;
-	private static boolean enabled = false;
+	private static KeyMapping menuKey;
+	private static boolean autoAttack = false;
+	private static boolean autoFight = false;
+
+	private static Player lockedTarget = null;
+	private static boolean drivingKeys = false;
+	private static int tickCounter = 0;
+	private static int lastWarnTick = -1000;
+
+	public static boolean isAutoAttack() { return autoAttack; }
+	public static boolean isAutoFight() { return autoFight; }
+
+	public static void setAutoAttack(boolean value) {
+		autoAttack = value;
+		announce("Auto Attack", value);
+	}
+
+	public static void setAutoFight(boolean value) {
+		autoFight = value;
+		lockedTarget = null;
+		if (!value) {
+			releaseKeys(Minecraft.getInstance());
+		}
+		announce("Auto Fight", value);
+	}
+
+	private static void announce(String name, boolean on) {
+		LocalPlayer player = Minecraft.getInstance().player;
+		if (player != null) {
+			Component state = Component.literal(on ? "ON" : "OFF").withStyle(on ? ChatFormatting.GREEN : ChatFormatting.RED);
+			player.displayClientMessage(Component.literal(name + ": ").append(state), true);
+		}
+	}
 
 	@Override
 	public void onInitializeClient() {
 		KeyMapping.Category category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("autoattack", "main"));
-		toggleKey = KeyBindingHelper.registerKeyBinding(new KeyMapping("key.autoattack.toggle", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_J, category));
+		menuKey = KeyBindingHelper.registerKeyBinding(new KeyMapping("key.autoattack.toggle", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_J, category));
 		ClientTickEvents.END_CLIENT_TICK.register(AutoAttackClient::onTick);
 	}
 
 	private static void onTick(Minecraft mc) {
+		tickCounter++;
 		LocalPlayer player = mc.player;
 
 		// Never stay switched on after leaving a world.
 		if (player == null || mc.level == null || mc.gameMode == null) {
-			enabled = false;
-			while (toggleKey.consumeClick()) {
+			autoAttack = false;
+			autoFight = false;
+			lockedTarget = null;
+			drivingKeys = false;
+			while (menuKey.consumeClick()) {
 				// swallow presses made outside a world
 			}
 			return;
 		}
 
-		while (toggleKey.consumeClick()) {
-			enabled = !enabled;
-			Component state = Component.literal(enabled ? "ON" : "OFF").withStyle(enabled ? ChatFormatting.GREEN : ChatFormatting.RED);
-			player.displayClientMessage(Component.literal("Auto Attack: ").append(state), true);
+		while (menuKey.consumeClick()) {
+			if (mc.screen == null) {
+				mc.setScreen(new AutoCombatScreen());
+			}
 		}
 
-		if (!enabled) {
+		// Pause (and let go of the keys) while a menu is open, or when dead / spectating.
+		if (mc.screen != null || !player.isAlive() || player.isSpectator()) {
+			releaseKeys(mc);
 			return;
 		}
 
-		// Do nothing in menus, while dead, spectating, or while eating/blocking/charging an item.
-		if (mc.screen != null || !player.isAlive() || player.isSpectator() || player.isUsingItem()) {
-			return;
+		if (autoFight) {
+			runAutoFight(mc, player);
 		}
-
-		// Wait until the held item's cooldown is completely recharged (1.0 = full strength).
-		if (player.getAttackStrengthScale(0.0F) < 1.0F) {
-			return;
+		if (autoAttack) {
+			runAutoAttack(mc, player);
 		}
-
-		Entity target = findTarget(mc, player);
-		if (target == null) {
-			return;
-		}
-
-		mc.gameMode.attack(player, target);
-		player.swing(InteractionHand.MAIN_HAND);
 	}
 
-	private static Entity findTarget(Minecraft mc, LocalPlayer player) {
+	// ------------------------------------------------------------------ Auto Attack
+
+	private static void runAutoAttack(Minecraft mc, LocalPlayer player) {
+		if (player.isUsingItem() || player.getAttackStrengthScale(0.0F) < 1.0F) {
+			return;
+		}
+		Entity target = findNearbyTarget(mc, player);
+		if (target != null) {
+			attack(mc, player, target);
+		}
+	}
+
+	private static Entity findNearbyTarget(Minecraft mc, LocalPlayer player) {
 		Vec3 eye = player.getEyePosition();
 		AABB searchArea = player.getBoundingBox().inflate(REACH + 1.0);
 		List<Entity> nearby = mc.level.getEntities(player, searchArea);
 
 		Entity best = null;
 		double bestDistance = Double.MAX_VALUE;
-
 		for (Entity entity : nearby) {
-			if (!isValidTarget(player, entity)) {
+			if (!isHostileOrPlayer(player, entity)) {
 				continue;
 			}
-
 			double distance = distanceToBox(eye, entity.getBoundingBox());
-			if (distance > REACH || distance >= bestDistance) {
+			if (distance > REACH || distance >= bestDistance || !player.hasLineOfSight(entity)) {
 				continue;
 			}
-
-			// No hitting through walls.
-			if (!player.hasLineOfSight(entity)) {
-				continue;
-			}
-
 			best = entity;
 			bestDistance = distance;
 		}
-
 		return best;
 	}
 
-	/** Hostile mobs and other players only. Passive animals, pets, items, etc. are ignored. */
-	private static boolean isValidTarget(LocalPlayer self, Entity entity) {
+	private static boolean isHostileOrPlayer(LocalPlayer self, Entity entity) {
 		if (!(entity instanceof LivingEntity living) || entity == self) {
 			return false;
 		}
-		if (!living.isAlive() || living.isDeadOrDying() || living.isSpectator()) {
-			return false;
-		}
-		if (self.isAlliedTo(living)) { // same team
+		if (!living.isAlive() || living.isDeadOrDying() || living.isSpectator() || self.isAlliedTo(living)) {
 			return false;
 		}
 		if (living instanceof Player other) {
 			return !other.isCreative();
 		}
 		return living.getType().getCategory() == MobCategory.MONSTER;
+	}
+
+	// ------------------------------------------------------------------ Auto Fight
+
+	private static void runAutoFight(Minecraft mc, LocalPlayer player) {
+		// Sword only: make sure a sword is in hand.
+		if (!player.getMainHandItem().is(ItemTags.SWORDS)) {
+			int slot = findBestSwordSlot(player);
+			if (slot < 0) {
+				warn(player, "Auto Fight needs a sword in your hotbar");
+				releaseKeys(mc);
+				return;
+			}
+			player.getInventory().setSelectedSlot(slot);
+		}
+
+		// Lock onto the nearest player (and stay locked until they die or get out of range).
+		if (lockedTarget == null || !isLockable(player, lockedTarget)) {
+			lockedTarget = findNearestPlayer(mc.level, player);
+		}
+		if (lockedTarget == null) {
+			releaseKeys(mc);
+			return;
+		}
+		Player target = lockedTarget;
+
+		// Instantly face them.
+		Vec3 eye = player.getEyePosition();
+		AABB box = target.getBoundingBox();
+		double dx = (box.minX + box.maxX) / 2.0 - eye.x;
+		double dy = box.minY + (box.maxY - box.minY) * 0.7 - eye.y;
+		double dz = (box.minZ + box.maxZ) / 2.0 - eye.z;
+		double flat = Math.sqrt(dx * dx + dz * dz);
+		player.setYRot((float) Math.toDegrees(Math.atan2(dz, dx)) - 90.0F);
+		player.setXRot((float) -Math.toDegrees(Math.atan2(dy, flat)));
+
+		// Walk up to them, sprint when far away, circle-strafe when close.
+		double distance = distanceToBox(eye, box);
+		boolean forward = distance > CLOSE_ENOUGH;
+		boolean strafeLeft = false;
+		boolean strafeRight = false;
+		if (distance <= 4.0) {
+			boolean leftPhase = (tickCounter / 25) % 2 == 0;
+			strafeLeft = leftPhase;
+			strafeRight = !leftPhase;
+		}
+		mc.options.keyUp.setDown(forward);
+		mc.options.keySprint.setDown(distance > 3.5);
+		mc.options.keyLeft.setDown(strafeLeft);
+		mc.options.keyRight.setDown(strafeRight);
+		drivingKeys = true;
+
+		// Swing when the sword is recharged and they are in reach.
+		if (distance <= REACH && !player.isUsingItem() && player.getAttackStrengthScale(0.0F) >= 1.0F && player.hasLineOfSight(target)) {
+			attack(mc, player, target);
+		}
+	}
+
+	private static int findBestSwordSlot(LocalPlayer player) {
+		Inventory inventory = player.getInventory();
+		int bestSlot = -1;
+		int bestDurability = -1;
+		for (int slot = 0; slot < 9; slot++) {
+			ItemStack stack = inventory.getItem(slot);
+			if (stack.is(ItemTags.SWORDS) && stack.getMaxDamage() > bestDurability) {
+				bestSlot = slot;
+				bestDurability = stack.getMaxDamage();
+			}
+		}
+		return bestSlot;
+	}
+
+	private static Player findNearestPlayer(ClientLevel level, LocalPlayer self) {
+		Vec3 eye = self.getEyePosition();
+		Player best = null;
+		double bestDistance = Double.MAX_VALUE;
+		for (Player other : level.players()) {
+			if (!isLockable(self, other)) {
+				continue;
+			}
+			double distance = distanceToBox(eye, other.getBoundingBox());
+			if (distance < bestDistance) {
+				best = other;
+				bestDistance = distance;
+			}
+		}
+		return best;
+	}
+
+	private static boolean isLockable(LocalPlayer self, Player other) {
+		if (other == self || !other.isAlive() || other.isDeadOrDying() || other.isSpectator() || other.isCreative() || self.isAlliedTo(other)) {
+			return false;
+		}
+		return distanceToBox(self.getEyePosition(), other.getBoundingBox()) <= LOCK_RANGE;
+	}
+
+	// ------------------------------------------------------------------ helpers
+
+	private static void attack(Minecraft mc, LocalPlayer player, Entity target) {
+		mc.gameMode.attack(player, target);
+		player.swing(InteractionHand.MAIN_HAND);
+	}
+
+	private static void releaseKeys(Minecraft mc) {
+		if (drivingKeys) {
+			mc.options.keyUp.setDown(false);
+			mc.options.keySprint.setDown(false);
+			mc.options.keyLeft.setDown(false);
+			mc.options.keyRight.setDown(false);
+			drivingKeys = false;
+		}
+	}
+
+	private static void warn(LocalPlayer player, String text) {
+		if (tickCounter - lastWarnTick > 60) {
+			lastWarnTick = tickCounter;
+			player.displayClientMessage(Component.literal(text).withStyle(ChatFormatting.YELLOW), true);
+		}
 	}
 
 	/** Shortest distance from a point to a bounding box (0 if the point is inside it). */
