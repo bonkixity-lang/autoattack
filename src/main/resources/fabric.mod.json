@@ -1,24 +1,24 @@
 {
-	"schemaVersion": 1,
-	"id": "autoattack",
-	"version": "${version}",
-	"name": "Bonk Client",
-	"description": "Bonk Client: configurable client-side combat controls and utilities for Fabric.",
-	"authors": [
-		"You"
-	],
-	"license": "MIT",
-	"icon": "assets/autoattack/icon.png",
-	"environment": "client",
-	"entrypoints": {
-		"client": [
-			"dev.autoattack.client.AutoAttackClient"
-		]
-	},
-	"depends": {
-		"fabricloader": ">=0.16.0",
-		"minecraft": "~1.21.11",
-		"java": ">=21",
-		"fabric-api": "*"
-	}
+  "schemaVersion": 1,
+  "id": "bonkclient",
+  "version": "${version}",
+  "name": "BONK Client",
+  "description": "BONK Client utility suite for Fabric: searchable module menu, HUD, inventory sorting, waypoints and saved profiles.",
+  "authors": [
+    "You"
+  ],
+  "license": "MIT",
+  "icon": "assets/bonkclient/icon.png",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "dev.autoattack.client.BonkClientUtilities"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "~1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
 }

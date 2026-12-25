@@ -1,29 +1,64 @@
-# AutoCombat (Fabric 1.21.11)
+# BONK CLIENT — Utility Edition (Fabric 1.21.11)
 
-Client-side Minecraft mod. Press **J** to open the configuration screen.
+BONK CLIENT is a client-side utility and interface mod for Minecraft 1.21.11. It provides a large searchable in-game module browser, configurable information HUD, waypoint tools, inventory organisation and saved settings profiles.
 
-## Menu
-- **Combat** page: Auto Attack, Auto Fight, Shield Breaker, target lock range, and preferred engagement spacing.
-- **Utilities** page: live coordinates, armor durability, active-effect count, and target-lock status.
-- Settings are saved to `config/autoattack.properties` and restored on the next launch.
+## Open the client
 
-## Controls
-- **J**: open AutoCombat configuration.
-- **Cobweb Combo key** (Backspace by default): starts one one-shot sequence. It acquires a nearby player, approaches, attempts one falling sword hit, attempts one cobweb placement, restores the previous hotbar slot, and stops. Rebind it in **Options > Controls > Auto Combat**.
+- **J** — open the BONK CLIENT module browser.
+- **H** — open the draggable HUD editor.
+- Both bindings can be changed under **Options → Controls**.
 
-## Combat features
-- Auto Attack only attacks a valid target whose hitbox intersects the player's view ray and is within 3 blocks.
-- Auto Fight tracks the nearest valid player, smoothly turns toward them, approaches, circle-strafes, and attempts attacks during the falling part of a jump for vanilla critical-hit conditions.
-- Shield Breaker switches to a hotbar axe when the target is actively blocking, then returns to the sword.
-- Emergency totem swap: below 3 hearts, if the player has neither Resistance nor absorption, a hotbar totem is moved to the offhand.
-- Golden-apple use is attempted at 5 hearts or below when one is available.
-- At 4 hearts or below, Auto Fight attempts to disengage with an ender pearl when one is available.
+## Module browser
 
-## Notes
-- The Utilities page is an in-menu live status panel; it does not draw a permanent HUD overlay.
-- This is a standalone Fabric mod. It does not patch, inject into, or bypass another client such as Bonk Client.
-- Combat automation may be prohibited on multiplayer servers. Use only where permitted by the server rules.
-- Potion automation, XP-bottle mending, water/wind-charge escapes, and advanced shield use are not implemented in this source.
+The menu is split into seven searchable categories. Each category contains working modules/actions; there are no placeholder buttons presented as functional features.
 
-## Build
-Run `./gradlew build` with Java 21 and network access so Gradle can download the wrapper distribution and Minecraft/Fabric dependencies.
+### HUD
+- Coordinates, FPS and ping.
+- Armour condition and configurable low-durability warnings.
+- Active effects with remaining time.
+- Item counts for pearls, golden apples, cobwebs, totems and XP bottles.
+- Inventory occupancy and dimension.
+- Saved waypoint distance.
+
+### Player
+- Health and maximum-health display.
+- Hunger level.
+- Horizontal movement speed.
+
+### World
+- Current biome identifier.
+- In-game day and time.
+- Local block light level.
+
+### Inventory
+- Sort main storage slots **9–35** by item identifier, stack size or reverse identifier.
+- Hotbar, armour and offhand are not included in the sort.
+- Sorting uses normal inventory click transactions and is blocked while another container is open.
+
+### Waypoints
+- Save your current position and dimension.
+- Display distance when in the same dimension.
+- Clear the saved waypoint.
+
+### Visuals
+- Draggable HUD editor.
+- Five accent palettes.
+
+### Settings
+- Toggle on-screen notifications.
+- Three save/load profiles.
+- Keybind help.
+
+## Configuration
+
+Settings are saved to `config/bonkclient.properties`. Profiles are stored alongside it as `bonkclient-profile-1.properties` through `bonkclient-profile-3.properties`.
+
+## Build from source
+
+Requires Java 21 and network access for Gradle and Fabric/Minecraft dependencies:
+
+```bash
+./gradlew build
+```
+
+The source in this archive has not been compile-verified in this environment because the Gradle distribution host could not be resolved. Run the build locally or through the included GitHub Actions workflow before installing the resulting JAR.
