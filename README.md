@@ -1,15 +1,16 @@
-# Auto Attack (Fabric, Minecraft 1.21.11)
+# Auto Combat (Fabric, Minecraft 1.21.11)
 
-Client-side mod. Press **J** to toggle auto-attack (a message appears above your hotbar).
+Client-side mod. Press **J** to open the menu (rebind it in Options > Controls > Key Binds).
 
-While ON it attacks the closest **hostile mob or player** within **3 blocks**, only when the
-cooldown of the item in your hand is fully recharged - so every sword, axe, mace, spear or fist is
-timed automatically. It will NOT attack passive animals, pets, villagers, teammates, creative-mode
-players, or anything behind a wall. It pauses in menus, while dead/spectating, and while eating,
-blocking or charging an item. It switches itself off whenever you leave a world.
+**Auto Attack** - hits the closest hostile mob or player within 3 blocks whenever the held item's
+cooldown is fully recharged, but only when your crosshair/view ray intersects the target. It does not move or aim for you. Ignores passive animals, pets,
+villagers, teammates, creative-mode players and anything behind a wall.
 
-Change the key in Options > Controls > Key Binds > Auto Attack.
+**Auto Fight (sword only)** - instantly locks onto the nearest player (within 20 blocks), turns to
+face them, walks up to them, circle-strafes and swings. It switches to the best sword in your
+hotbar and does nothing if you have none. You can use Auto Fight and Auto Attack together or
+separately.
 
-Requires Fabric Loader, Fabric API, Minecraft 1.21.11, Java 21.
-
-Many multiplayer servers forbid automatic combat. Use it in singleplayer or where it is allowed.
+Both pause while a menu is open and switch off when you leave a world. Requires Fabric Loader,
+Fabric API, Minecraft 1.21.11, Java 21. Many servers forbid automatic combat - use it in singleplayer
+or where it is allowed.

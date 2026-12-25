@@ -145,7 +145,8 @@ public class AutoAttackClient implements ClientModInitializer {
 				continue;
 			}
 			double distance = distanceToBox(eye, entity.getBoundingBox());
-			if (distance > REACH || distance >= bestDistance || !player.hasLineOfSight(entity)) {
+			if (distance > REACH || distance >= bestDistance || !player.hasLineOfSight(entity)
+					|| !isLookingAtTarget(player, entity)) {
 				continue;
 			}
 			best = entity;
@@ -218,7 +219,8 @@ public class AutoAttackClient implements ClientModInitializer {
 		drivingKeys = true;
 
 		// Swing when the sword is recharged and they are in reach.
-		if (distance <= REACH && !player.isUsingItem() && player.getAttackStrengthScale(0.0F) >= 1.0F && player.hasLineOfSight(target)) {
+		if (distance <= REACH && !player.isUsingItem() && player.getAttackStrengthScale(0.0F) >= 1.0F
+				&& player.hasLineOfSight(target) && isLookingAtTarget(player, target)) {
 			attack(mc, player, target);
 		}
 	}
@@ -283,6 +285,17 @@ public class AutoAttackClient implements ClientModInitializer {
 			lastWarnTick = tickCounter;
 			player.displayClientMessage(Component.literal(text).withStyle(ChatFormatting.YELLOW), true);
 		}
+	}
+
+	/**
+	 * True only when the player's view ray actually intersects the target's hitbox
+	 * within normal attack reach. This prevents attacks on entities behind or
+	 * beside the player, even when they are close enough.
+	 */
+	private static boolean isLookingAtTarget(LocalPlayer player, Entity target) {
+		Vec3 eye = player.getEyePosition();
+		Vec3 end = eye.add(player.getLookAngle().scale(REACH));
+		return target.getBoundingBox().clip(eye, end).isPresent();
 	}
 
 	/** Shortest distance from a point to a bounding box (0 if the point is inside it). */
