@@ -313,10 +313,10 @@ public class AutoAttackClient implements ClientModInitializer {
 			if (comboDistance <= REACH
 					&& player.hasLineOfSight(target) && isLookingAtTarget(player, target)
 					&& !player.isUsingItem() && player.getAttackStrengthScale(0.0F) >= 1.0F) {
-				if (player.onGround() && !player.isInWaterOrBubble() && !player.isPassenger()) {
+				if (player.onGround() && !player.isInWater() && !player.isPassenger()) {
 					mc.options.keyJump.setDown(true);
 					drivingKeys = true;
-				} else if (player.getDeltaMovement().y < -0.08 && !player.isInWaterOrBubble()
+				} else if (player.getDeltaMovement().y < -0.08 && !player.isInWater()
 						&& !player.onClimbable() && !player.isPassenger()) {
 					mc.options.keyJump.setDown(false);
 					attack(mc, player, target);
@@ -444,10 +444,10 @@ public class AutoAttackClient implements ClientModInitializer {
 		if (canAttack) {
 			// Jump once, then attack only on the descending part of the jump for
 			// genuine vanilla critical-hit conditions. No repeated jump-spam.
-			if (player.onGround() && !player.isInWaterOrBubble() && !player.isPassenger()) {
+			if (player.onGround() && !player.isInWater() && !player.isPassenger()) {
 				mc.options.keyJump.setDown(true);
 				critWaitTicks = 1;
-			} else if (player.getDeltaMovement().y < -0.08 && !player.isInWaterOrBubble()
+			} else if (player.getDeltaMovement().y < -0.08 && !player.isInWater()
 					&& !player.onClimbable() && !player.isPassenger()) {
 				mc.options.keyJump.setDown(false);
 				performFightAttack(mc, player, target);
