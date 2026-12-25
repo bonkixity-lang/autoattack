@@ -1,0 +1,7 @@
+No programs needed - GitHub builds the .jar for you:
+1. Make a free account at github.com and click New repository (name it auto-attack, keep it Public).
+2. Click "uploading an existing file", then drag EVERYTHING from this folder in (including the
+   .github, gradle and src folders). Click Commit changes.
+3. Open the Actions tab and wait ~3-5 minutes for the green tick on the "build" run.
+4. Open that run, scroll to Artifacts, download AutoAttack-mod-jar, unzip it.
+5. Put auto-attack-1.0.0.jar (and Fabric API) into .minecraft/mods.
