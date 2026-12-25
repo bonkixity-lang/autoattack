@@ -22,6 +22,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.phys.Vec3;
@@ -141,7 +142,7 @@ public final class BonkClientFeatures {
             lines.add("INVENTORY  " + filled + "/36 slots filled  •  " + (36 - filled) + " free");
         }
         if (showDimension) {
-            lines.add("WORLD  " + mc.level.dimension().location());
+            lines.add("WORLD  " + mc.level.dimension().identifier());
         }
         if (showHealth) {
             lines.add(String.format("HEALTH  %.1f / %.1f", player.getHealth(), player.getMaxHealth()));
@@ -151,7 +152,7 @@ public final class BonkClientFeatures {
         }
         if (showBiome) {
             String biome = mc.level.getBiome(player.blockPosition()).unwrapKey()
-                .map(key -> key.location().toString()).orElse("Unknown");
+                .map(key -> key.identifier().toString()).orElse("Unknown");
             lines.add("BIOME  " + biome);
         }
         if (showWorldTime) {
@@ -172,7 +173,7 @@ public final class BonkClientFeatures {
             if (durability >= 0 && durability <= durabilityThreshold) lines.add("! LOW ARMOUR DURABILITY");
         }
         if (showWaypointHud && waypointSet) {
-            String currentDimension = mc.level.dimension().location().toString();
+            String currentDimension = mc.level.dimension().identifier().toString();
             if (currentDimension.equals(waypointDimension)) {
                 double distance = player.position().distanceTo(new Vec3(waypointX, waypointY, waypointZ));
                 lines.add(String.format("WAYPOINT  %.0f m  (%.0f, %.0f, %.0f)", distance,
@@ -267,7 +268,7 @@ public final class BonkClientFeatures {
         waypointX = player.getX();
         waypointY = player.getY();
         waypointZ = player.getZ();
-        waypointDimension = Minecraft.getInstance().level.dimension().location().toString();
+        waypointDimension = Minecraft.getInstance().level.dimension().identifier().toString();
         waypointSet = true;
         save();
         notifyPlayer(player, "Waypoint saved at your current location");
@@ -349,7 +350,13 @@ public final class BonkClientFeatures {
     public static int lowestArmorDurability(LocalPlayer player) {
         int lowest = 101;
         boolean found = false;
-        for (ItemStack stack : player.getArmorSlots()) {
+        // In 1.21.11 equipment is exposed through EquipmentSlot rather than
+        // the older LivingEntity#getArmorSlots() iterable.
+        EquipmentSlot[] armorSlots = {
+            EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET
+        };
+        for (EquipmentSlot slot : armorSlots) {
+            ItemStack stack = player.getItemBySlot(slot);
             if (!stack.isEmpty() && stack.isDamageableItem() && stack.getMaxDamage() > 0) {
                 int percent = Math.max(0, 100 - (stack.getDamageValue() * 100 / stack.getMaxDamage()));
                 lowest = Math.min(lowest, percent);
